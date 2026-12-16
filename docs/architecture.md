@@ -142,9 +142,11 @@ The application will follow these dependency rules:
 2. The business logic layer coordinates domain models and persistence operations.
 3. The domain model layer must not depend on the presentation or persistence layers.
 4. The persistence layer is responsible for file access and data serialization.
-5. The utility layer provides reusable functionality without depending on higher-level application layers.
-6. Direct file access from the presentation layer is prohibited.
-7. Circular dependencies between modules must be avoided.
+5. The persistence layer may depend on domain models to perform serialization and deserialization.
+6. The utility layer provides reusable functionality without depending on higher-level application layers.
+7. Direct file access from the presentation layer is prohibited.
+8. Circular dependencies between modules must be avoided.
+9. The transaction service may invoke the budget service through a clearly defined interface after a successful transaction addition, update, or deletion. The budget service must not depend on the transaction service. This one-directional dependency prevents circular dependencies between services.
 
 ### 2.4 Architectural Rationale
 
@@ -281,6 +283,41 @@ Its responsibilities will include:
 
 The entry point should remain lightweight. Business operations and file-handling logic must be implemented in their respective modules.
 
+#### 3.3.1 Application Startup Sequence
+
+The application entry point will coordinate the initialization of the application's core components before starting the command-line interface.
+
+The startup sequence will follow these steps:
+
+1. Resolve the application root directory.
+2. Determine the location of the application's data directory.
+3. Ensure that the required data directory exists.
+4. Initialize missing transaction and budget JSON files with empty JSON arrays, but only when the files do not already exist.
+5. Load and validate existing transaction and budget records through the persistence layer.
+6. Initialize the required application services.
+7. Start the command-line interface.
+
+If an existing JSON file contains invalid or corrupted data, the application must report the problem and preserve the original file. It must not replace the existing file with an empty JSON array.
+
+The entry point will coordinate initialization but will not directly implement data validation, financial calculations, or file-handling operations.
+
+#### 3.3.2 Data Path Resolution
+
+The application will use Python's `pathlib` module to resolve filesystem paths.
+
+The project root directory will be determined relative to the location of the application entry-point file rather than relying on the current working directory.
+
+The data directory and its associated JSON files will be resolved relative to this project root:
+
+- `data/transactions.json`
+- `data/budgets.json`
+
+Path construction will be centralized in a reusable path-management utility to avoid duplicating filesystem path logic across application modules.
+
+The application must not depend on absolute paths specific to a developer's computer.
+
+This approach ensures that the application can locate its data files consistently when launched from different working directories and satisfies the project's portability requirements.
+
 ### 3.4 Module Organization Principles
 
 The project will follow these principles:
@@ -346,19 +383,86 @@ When a user requests a financial report:
 
 All report date ranges will include both the specified start date and end date.
 
-### 4.5 Budget Checking Workflow
+### 4.5 Budget Checking and Recalculation Workflow
 
-Budget checking is performed after a transaction has been successfully saved or updated.
+Budget calculations must reflect all successfully persisted changes to transaction records, including additions, updates, and deletions.
 
-The budget service:
+The budget service will calculate spending using the latest persisted transaction and budget records. Budget calculations will consider expense transactions only, excluding income transactions.
 
-- Retrieves applicable monthly budgets.
-- Calculates relevant expense totals.
-- Checks overall and category-specific spending limits.
-- Determines whether spending has reached or exceeded a budget.
-- Returns the appropriate budget status or warning to the presentation layer.
+#### 4.5.1 Transaction Addition
 
-Budget calculations will consider expenses only, not income.
+After an expense transaction has been successfully saved:
+
+1. The transaction service notifies the budget service that a transaction has been added.
+2. The budget service retrieves the applicable overall and category-specific budgets.
+3. It calculates the updated expense totals for the transaction's month, year, and category.
+4. It determines whether any applicable budget has reached or exceeded its spending limit.
+5. It returns the resulting budget status or warning.
+
+Adding an income transaction does not affect budget spending calculations.
+
+#### 4.5.2 Transaction Update
+
+After a transaction has been successfully updated, the budget service must recalculate every affected budget.
+
+The transaction service must retain the original transaction details before applying the update so that the previously affected budget periods and categories can be identified.
+
+The recalculation must account for changes to:
+
+- Transaction type.
+- Transaction amount.
+- Transaction category.
+- Transaction date.
+
+For example, changing an expense category or date may affect both the previously applicable budget and the newly applicable budget.
+
+If a transaction changes from an expense to income, its previous expense contribution must be removed from the applicable budget calculations.
+
+If a transaction changes from income to expense, its amount must be included in the newly applicable budget calculations.
+
+Both overall and category-specific budgets must be recalculated wherever applicable.
+
+#### 4.5.3 Transaction Deletion
+
+After an expense transaction has been successfully deleted:
+
+1. The transaction service notifies the budget service that a transaction has been deleted.
+2. The budget service identifies the previously affected month, year, and category.
+3. It retrieves the latest persisted transaction records.
+4. It recalculates the affected overall and category-specific spending totals.
+5. It determines the updated budget status.
+
+Deleting an income transaction does not affect budget spending calculations.
+
+#### 4.5.4 Budget Summary
+
+When the user requests a budget summary:
+
+1. The budget service obtains the applicable budget records and expense transactions through the persistence layer's synchronized in-memory collections. These collections must reflect all successfully persisted modifications.
+2. It calculates overall and category-specific spending.
+3. It calculates the remaining budget amount.
+4. It checks whether spending has reached or exceeded the applicable budget limits.
+5. It returns the calculated results and budget status to the presentation layer.
+
+Budget calculations must use expense transactions belonging to the selected calendar month and year. Category-specific budgets must include only expenses belonging to their associated category.
+
+#### 4.5.5 Calculation Failure Handling
+
+If a transaction has been successfully saved, updated, or deleted but subsequent budget calculation fails, the application must still report that the transaction operation was completed successfully.
+
+The application must separately inform the user that the budget status could not be calculated.
+
+A budget calculation failure must not incorrectly reverse or report failure for an already completed transaction operation.
+
+#### 4.5.6 Budget Calculation Principles
+
+1. Only expense transactions contribute to budget spending.
+2. Income transactions must not contribute to budget utilization.
+3. Overall budgets include all applicable expenses within their reporting period.
+4. Category-specific budgets include only expenses belonging to their specified category.
+5. Transaction additions, updates, and deletions must be reflected in affected budget calculations.
+6. Budget summaries must use the latest successfully persisted records.
+7. Budget notifications must be displayed when applicable spending reaches or exceeds the budget limit.
 
 ### 4.6 Error Handling and Component Communication
 
@@ -435,15 +539,19 @@ A category budget applies only to expenses belonging to its specified category.
 
 ### 5.4 Serialization and Deserialization
 
-The persistence layer will handle the conversion between domain objects and JSON-compatible data.
+The persistence layer will handle the conversion between JSON-compatible data and the application's domain objects.
 
-**Serialization:** Converts application objects into JSON-compatible representations for storage.
+**Serialization:** Converts Transaction and Budget domain objects into JSON-compatible representations for storage.
 
-**Deserialization:** Converts stored JSON data into Python structures and corresponding domain objects.
+**Deserialization:** Converts stored JSON records into corresponding Transaction and Budget domain objects.
 
 The application will use Python's standard `json` module for JSON processing.
 
 Monetary values will be converted to and from Python's `Decimal` type without introducing binary floating-point calculations.
+
+The persistence layer will be responsible for constructing domain objects from validated stored records. Therefore, storage modules may depend on their corresponding domain model modules.
+
+Domain models must remain independent of storage modules. This dependency direction prevents circular imports and maintains separation of responsibilities.
 
 ### 5.5 Data Integrity and File Safety
 
@@ -539,21 +647,49 @@ The CLI layer will not be the sole authority for enforcing business rules.
 
 #### 6.2.2 Business Logic Layer Validation
 
-The service layer will enforce the application's business rules.
+The service layer will enforce the application's business rules before performing business operations or persisting data.
 
-Examples:
+Examples include:
+
+**Transaction Validation:**
 
 - Transaction amounts must be positive.
 - Monetary values must have no more than two decimal places.
-- Transaction categories must belong to the predefined category lists.
-- Transaction dates must be valid.
+- Transaction types must be either `income` or `expense`.
+- Income transactions must use predefined income categories.
+- Expense transactions must use predefined expense categories.
+- Transaction dates must be valid calendar dates in YYYY-MM-DD format.
+
+**Budget Validation:**
+
 - Budget amounts must be positive.
+- Monetary values must have no more than two decimal places.
+- Budget types must be either `overall` or `category`.
 - Only one overall budget may exist for a particular month and year.
 - Category budgets must be unique for each category, month, and year.
+- Category-specific budgets must use predefined expense categories only.
+- Income categories must not be accepted for budget assignment.
+- Budget months must be between 1 and 12.
+- Budget years must be valid four-digit calendar years.
+- Overall budgets must not be associated with a specific category, while category budgets must have a valid expense category.
+
+These rules must be enforced in the business logic layer regardless of where the input originates. The CLI must not be the only layer responsible for validating financial information.
 
 #### 6.2.3 Domain Model Validation
 
-Domain models will enforce appropriate entity-level constraints to prevent invalid objects from being created or maintained.
+Domain models will enforce entity-level constraints to ensure that Transaction and Budget objects cannot be created with invalid fundamental values.
+
+Examples include:
+
+- Transaction amounts must be positive Decimal values with no more than two decimal places.
+- Transaction types must be either `income` or `expense`.
+- Transaction categories must be valid for their corresponding transaction types.
+- Budget amounts must be positive Decimal values with no more than two decimal places.
+- Budget types must be either `overall` or `category`.
+- Budget months and years must satisfy the defined calendar constraints.
+- Overall budgets must not contain a category, while category budgets must contain a valid expense category.
+
+Cross-record business rules, such as preventing duplicate budgets, will remain the responsibility of the service layer because they require access to existing application records.
 
 #### 6.2.4 Persistence Layer Validation
 
@@ -705,11 +841,83 @@ Testing will cover:
 
 ### 7.6 Performance and Scalability
 
-JSON storage is considered sufficient for the initial single-user application.
+The initial application will use JSON files as its primary persistent storage mechanism. The performance architecture will prioritize efficient data access, reduced unnecessary file operations, and accurate financial calculations.
 
-The architecture will isolate persistence operations from business logic so that alternative storage technologies, such as SQLite, can be considered in future versions without requiring a complete redesign.
+#### 7.6.1 Performance Requirements
 
-The initial version will prioritize correctness, simplicity, and maintainability over optimization for large-scale workloads.
+The application architecture will be designed to support the following performance targets defined in the Software Requirements Specification:
+
+- Application startup and main menu display within 2 seconds under normal operating conditions.
+- Common transaction operations must complete within 2 seconds when processing up to 10,000 records on the agreed test computer.
+- Financial summaries must be generated within 3 seconds when processing up to 10,000 records on the agreed test computer.
+- Memory and processing resources must be used efficiently.
+- Unnecessary repeated reading and writing of financial records must be avoided.
+
+These targets will be verified through performance testing using the agreed test environment and representative financial datasets.
+
+#### 7.6.2 In-Memory Data Management
+
+To reduce unnecessary filesystem operations, the persistence layer will load and validate transaction and budget records during application startup.
+
+The loaded records will be maintained in application-scoped in-memory collections for the duration of the application session.
+
+The following principles will apply:
+
+1. Transaction and budget records will be loaded from their respective JSON files during startup.
+2. Read operations will use the current in-memory records instead of repeatedly reading the same JSON files.
+3. Search, filtering, financial reporting, and budget calculations will operate on the current in-memory data.
+4. Services must access application data through the persistence layer rather than maintaining independent copies of financial records.
+5. The in-memory records must remain synchronized with successfully persisted changes.
+
+This approach reduces repeated disk access while allowing application services to work with the latest available application data.
+
+#### 7.6.3 Efficient Write Operations
+
+Financial record modifications must be persisted immediately to maintain data safety.
+
+When a transaction or budget is added, updated, or deleted:
+
+1. The relevant service requests the corresponding storage operation.
+2. The persistence layer prepares the updated record collection.
+3. The updated collection is serialized into JSON-compatible data.
+4. The temporary-file and atomic-replacement strategy described in Section 5.5.3 is used to persist the changes.
+5. The in-memory collection is updated only after the storage operation succeeds.
+
+If persistence fails, the previous in-memory state must remain unchanged, and the application must report an appropriate error.
+
+The application must avoid unnecessary file writes during read-only operations, including viewing transactions, searching, filtering, and generating financial reports.
+
+Only the JSON file affected by a successful modification should be rewritten.
+
+#### 7.6.4 Startup Performance
+
+Application startup includes data-file initialization, loading, deserialization, and validation.
+
+The startup process must initialize the required application components efficiently so that the main menu can be displayed within the performance target defined in NFR-12.
+
+Unexpected data or storage errors must be handled appropriately without silently discarding existing financial records.
+
+#### 7.6.5 Scalability Considerations
+
+JSON storage is considered suitable for the initial single-user application and its expected workload.
+
+The architecture will isolate persistence functionality from business logic so that the storage implementation can be optimized or replaced in future versions.
+
+If performance testing demonstrates that JSON storage can no longer satisfy the defined requirements, alternative storage technologies such as SQLite may be considered in a future version.
+
+Such a change must preserve the existing business rules and the interfaces used by application services.
+
+#### 7.6.6 Performance Design Principles
+
+1. Load and validate application records during startup.
+2. Maintain a single application-scoped in-memory representation of transaction and budget records.
+3. Avoid unnecessary repeated JSON reads.
+4. Persist successful data modifications immediately.
+5. Avoid unnecessary JSON writes during read-only operations.
+6. Update in-memory records only after successful persistence.
+7. Use efficient filtering and aggregation for financial calculations.
+8. Verify performance targets using datasets of up to 10,000 records.
+9. Prioritize financial accuracy and data integrity alongside performance.
 
 ### 7.7 Quality Attributes
 
@@ -730,21 +938,22 @@ The following diagram represents the major architectural layers and their relati
 
 ```mermaid
 flowchart TD
-    U["User"] --> CLI["CLI / Presentation Layer"]
-    CLI --> S["Business Logic / Services"]
+    U["User"] --> CLI["Presentation Layer - CLI"]
+    CLI --> S["Business Logic Layer - Services"]
 
-    S --> T["Transaction Management"]
-    S --> B["Budget Management"]
-    S --> R["Financial Reporting"]
-    S --> E["CSV Export"]
+    S --> TS["Transaction Service"]
+    S --> BS["Budget Service"]
+    S --> RS["Financial Reporting Service"]
+    S --> ES["CSV Export Service"]
 
-    S --> M["Domain Models"]
-    S --> ST["Persistence Layer"]
+    S --> M["Domain Model Layer - Transaction and Budget"]
+    S --> ST["Persistence Layer - JSON Storage"]
 
-    ST --> TJ["transactions.json"]
-    ST --> BJ["budgets.json"]
+    ST --> M
+    ST --> TJ["data/transactions.json"]
+    ST --> BJ["data/budgets.json"]
 
-    CLI -.-> UTIL
+    CLI -.-> UTIL["Utility Layer - Shared Helpers"]
     S -.-> UTIL
     ST -.-> UTIL
 ```
@@ -767,15 +976,20 @@ flowchart TD
     RS --> TM
     RS --> BM
 
+    TS --> BS
+
     TS --> STORAGE["storage/"]
     BS --> STORAGE
     RS --> STORAGE
     ES --> STORAGE
 
+    STORAGE --> TM
+    STORAGE --> BM
+
     STORAGE --> TJ["transactions.json"]
     STORAGE --> BJ["budgets.json"]
 
-    CLI -.-> UTIL
+    CLI -.-> UTIL["utils/"]
     TS -.-> UTIL
     BS -.-> UTIL
     RS -.-> UTIL
