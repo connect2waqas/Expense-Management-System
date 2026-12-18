@@ -1,7 +1,8 @@
 import unittest
-from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
 from expense_tracker.utils.paths import (get_project_root,
                                          get_data_directory,
                                          get_transaction_file,
@@ -10,7 +11,6 @@ from expense_tracker.utils.paths import (get_project_root,
 
 
 class TestPaths(unittest.TestCase):
-
 
     def test_get_project_root_returns_path(self):
         result = get_project_root()
@@ -23,27 +23,24 @@ class TestPaths(unittest.TestCase):
     def test_get_data_directory(self):
         actual = get_data_directory()
         expected = get_project_root() / "data"
-        self.assertEqual(actual,expected)
-
+        self.assertEqual(actual, expected)
 
     def test_get_transaction_file(self):
         actual = get_transaction_file()
         expected = get_data_directory() / "transactions.json"
-        self.assertEqual(actual,expected)
-
+        self.assertEqual(actual, expected)
 
     def test_get_budget_file(self):
         actual = get_budget_file()
         expected = get_data_directory() / "budgets.json"
-        self.assertEqual(actual,expected)
-
+        self.assertEqual(actual, expected)
 
     def test_ensure_data_directory(self):
         with TemporaryDirectory() as temp_dir:
             test_directory = Path(temp_dir) / "data"
             with patch("expense_tracker.utils.paths.get_data_directory",
-                       return_value = test_directory):
+                       return_value=test_directory):
                 result = ensure_data_directory()
 
-                self.assertEqual(test_directory,result)
+                self.assertEqual(test_directory, result)
                 self.assertTrue(test_directory.is_dir())
