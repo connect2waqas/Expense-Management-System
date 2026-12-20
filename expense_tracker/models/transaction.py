@@ -3,25 +3,9 @@ from decimal import Decimal
 from datetime import date
 
 from expense_tracker.utils.money import validate_amount
-
-INCOME_CATEGORIES = (
-    "Salary",
-    "Freelancing",
-    "Business",
-    "Investment",
-    "Gift",
-    "Other"
-)
-
-EXPENSE_CATEGORIES = (
-    "Food",
-    "Transport",
-    "Education",
-    "Shopping",
-    "Healthcare",
-    "Entertainment",
-    "Bills",
-    "Other"
+from expense_tracker.utils.constants import (
+    INCOME_CATEGORIES,
+    EXPENSE_CATEGORIES
 )
 
 
