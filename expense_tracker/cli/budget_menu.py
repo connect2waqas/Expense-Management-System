@@ -2,331 +2,269 @@
 from expense_tracker.cli.input_helpers import (
     get_amount_input,
     get_choice_input,
-    get_date_input,
     get_integer_input,
-    get_optional_input,
-    get_transaction_category,
-    get_yes_no_input
+    get_yes_no_input,
 )
 
-from expense_tracker.services.transaction_service import (
-    add_transaction,
-    get_transactions,
-    get_transaction_by_id,
-    update_transaction,
-    delete_transaction,
-    search_transactions
+from expense_tracker.services.budget_service import (
+    add_budget,
+    get_budgets,
+    get_budget_by_id,
+    update_budget,
+    delete_budget,
+    get_budget_summary,
 )
 
-from expense_tracker.utils.constants import (
-    INCOME_CATEGORIES,
-    EXPENSE_CATEGORIES
-)
+from expense_tracker.utils.constants import EXPENSE_CATEGORIES
 
 
-def display_transaction(transaction):
-    print("\n" + "-" * 55)
-    print(f"Transaction ID : {transaction.transaction_id}")
-    print(f"Type           : {transaction.transaction_type}")
-    print(f"Amount         : PKR {transaction.amount}")
-    print(f"Category       : {transaction.category}")
-    print(f"Date           : {transaction.date}")
-    print(f"Description    : {transaction.description}")
-    print("-" * 55)
+def display_budget(budget):
+    """Display details of a single budget."""
+
+    print("\n" + "-" * 50)
+    print(f"Budget ID   : {budget.budget_id}")
+    print(f"Budget Type : {budget.budget_type}")
+    print(f"Amount      : PKR {budget.amount}")
+    print(f"Month       : {budget.month}")
+    print(f"Year        : {budget.year}")
+    print(f"Category    : {budget.category or 'Overall'}")
+    print("-" * 50)
 
 
-def display_transactions(transactions):
-    if not transactions:
-        print("\nNo transactions found.")
+def display_budgets(budgets):
+    """Display all available budgets."""
+
+    if not budgets:
+        print("\nNo budgets found.")
         return
 
-    print("\n" + "=" * 75)
-    print("                      TRANSACTION RECORDS")
-    print("=" * 75)
+    print("\n========== BUDGET RECORDS ==========")
 
-    for transaction in transactions:
-        display_transaction(transaction)
+    for budget in budgets:
+        display_budget(budget)
 
-    print(f"\nTotal transactions: {len(transactions)}")
+    print(f"\nTotal budgets: {len(budgets)}")
 
 
-def add_transaction_menu(transaction_type: str):
+def add_budget_menu():
+    """Create an overall or category-specific budget."""
 
-    print(f"\n--- ADD {transaction_type.upper()} ---")
-
-    amount = get_amount_input("Enter amount (PKR): ")
-
-    category = get_transaction_category(transaction_type)
-
-    transaction_date = get_date_input(
-        "Enter date (YYYY-MM-DD): "
-    )
-
-    description = get_optional_input(
-        "Enter description (optional): "
-    )
+    print("\n========== ADD BUDGET ==========")
 
     try:
-        transaction = add_transaction(
-            transaction_type=transaction_type,
-            amount=amount,
-            category=category,
-            date=transaction_date,
-            description=description
+        budget_type = get_choice_input(
+            "Select budget type: ",
+            ("overall", "category"),
         )
 
-        print("\nTransaction added successfully!")
-        display_transaction(transaction)
+        amount = get_amount_input(
+            "Enter budget amount (PKR): "
+        )
 
-    except (ValueError, TypeError, OSError) as exc:
-        print(f"\nUnable to add transaction: {exc}")
+        month = get_integer_input(
+            "Enter month (1-12): ",
+            minimum=1,
+            maximum=12,
+        )
 
+        year = get_integer_input(
+            "Enter year (YYYY): ",
+            minimum=1000,
+            maximum=9999,
+        )
 
-def view_transactions_menu():
+        category = None
 
-    print("\n--- ALL TRANSACTIONS ---")
-
-    try:
-        transactions = get_transactions()
-        display_transactions(transactions)
-
-    except (ValueError, TypeError, OSError) as exc:
-        print(f"\nUnable to retrieve transactions: {exc}")
-
-
-def search_transactions_menu():
-
-    print("\n--- SEARCH TRANSACTIONS ---")
-
-    choices = (
-        "Search by transaction ID",
-        "Filter by category",
-        "Filter by date range",
-        "Return to transaction menu"
-    )
-
-    choice = get_choice_input(
-        "Select search method: ",
-        choices
-    )
-
-    try:
-        if choice == "Search by transaction ID":
-
-            transaction_id = get_integer_input(
-                "Enter transaction ID: ",
-                minimum=1
-            )
-
-            transaction = get_transaction_by_id(transaction_id)
-
-            if transaction is None:
-                print("\nTransaction not found.")
-            else:
-                display_transaction(transaction)
-
-        elif choice == "Filter by category":
-
-            categories = tuple(
-                dict.fromkeys(INCOME_CATEGORIES + EXPENSE_CATEGORIES)
-            )
-
+        if budget_type == "category":
             category = get_choice_input(
-                "Select category: ",
-                categories
+                "Select expense category: ",
+                EXPENSE_CATEGORIES,
             )
 
-            transactions = search_transactions(
-                category=category
-            )
+        budget = add_budget(
+            budget_type=budget_type,
+            amount=amount,
+            month=month,
+            year=year,
+            category=category,
+        )
 
-            display_transactions(transactions)
+        print("\nBudget created successfully!")
+        display_budget(budget)
 
-        elif choice == "Filter by date range":
-
-            start_date = get_date_input(
-                "Enter start date (YYYY-MM-DD): "
-            )
-
-            end_date = get_date_input(
-                "Enter end date (YYYY-MM-DD): "
-            )
-
-            transactions = search_transactions(
-                start_date=start_date,
-                end_date=end_date
-            )
-
-            display_transactions(transactions)
-
-    except (ValueError, TypeError, OSError) as exc:
-        print(f"\nUnable to search transactions: {exc}")
+    except (ValueError, TypeError, OSError) as error:
+        print(f"\nUnable to create budget: {error}")
 
 
-def update_transaction_menu():
+def view_budgets_menu():
+    """Retrieve and display all budgets."""
 
-    print("\n--- UPDATE TRANSACTION ---")
-
-    transaction_id = get_integer_input(
-        "Enter transaction ID: ",
-        minimum=1
-    )
+    print("\n========== VIEW BUDGETS ==========")
 
     try:
-        existing_transaction = get_transaction_by_id(
-            transaction_id
+        budgets = get_budgets()
+        display_budgets(budgets)
+
+    except (ValueError, TypeError, OSError) as error:
+        print(f"\nUnable to retrieve budgets: {error}")
+
+
+def view_budget_summary_menu():
+    """Display spending information for a selected budget."""
+
+    print("\n========== BUDGET SUMMARY ==========")
+
+    try:
+        budget_id = get_integer_input(
+            "Enter budget ID: ",
+            minimum=1,
         )
 
-        if existing_transaction is None:
-            print("\nTransaction not found.")
+        budget = get_budget_by_id(budget_id)
+
+        if budget is None:
+            print("\nBudget not found.")
             return
 
-        print("\nCurrent transaction:")
-        display_transaction(existing_transaction)
+        summary = get_budget_summary(budget_id)
 
-        updates = {}
-
-        new_type = existing_transaction.transaction_type
-        category_updated = False
-
-        if get_yes_no_input("Change transaction type? (yes/no): "):
-
-            new_type = get_choice_input(
-                "Select new transaction type: ",
-                ("income", "expense")
-            )
-
-            if new_type != existing_transaction.transaction_type:
-                updates["transaction_type"] = new_type
-
-                updates["category"] = get_transaction_category(
-                    new_type
-                )
-
-                category_updated = True
-
-        if not category_updated and get_yes_no_input(
-            "Change transaction category? (yes/no): "
-        ):
-
-            updates["category"] = get_transaction_category(new_type)
-
-        if get_yes_no_input("Change transaction amount? (yes/no): "):
-
-            updates["amount"] = get_amount_input(
-                "Enter new amount (PKR): "
-            )
-
-        if get_yes_no_input("Change transaction date? (yes/no): "):
-
-            updates["date"] = get_date_input(
-                "Enter new date (YYYY-MM-DD): "
-            )
-
-        if get_yes_no_input("Change description? (yes/no): "):
-
-            updates["description"] = get_optional_input(
-                "Enter new description (leave empty to clear): "
-            )
-
-        if not updates:
-            print("\nNo changes requested.")
+        if summary is None:
+            print("\nBudget summary is unavailable.")
             return
 
-        updated_transaction = update_transaction(
-            transaction_id=transaction_id,
-            **updates
-        )
+        print("\n========== BUDGET SUMMARY ==========")
+        print(f"Budget ID       : {summary['budget_id']}")
+        print(f"Budget Type     : {summary['budget_type']}")
+        print(f"Category        : {summary['category'] or 'Overall'}")
+        print(f"Period          : {budget.month}/{budget.year}")
+        print(f"Budget Amount   : PKR {summary['budget_amount']}")
+        print(f"Total Spending  : PKR {summary['total_spending']}")
+        print(f"Remaining       : PKR {summary['remaining_budget']}")
 
-        if updated_transaction is not None:
-            print("\nTransaction updated successfully!")
-            display_transaction(updated_transaction)
+        if summary["remaining_budget"] < 0:
+            print("\nStatus: Budget exceeded.")
+
+        elif summary["budget_limit_reached"]:
+            print("\nStatus: Budget limit reached.")
+
         else:
-            print("\nTransaction could not be found.")
+            print("\nStatus: Within budget.")
 
-    except (ValueError, TypeError, OSError) as exc:
-        print(f"\nUnable to update transaction: {exc}")
+    except (ValueError, TypeError, OSError) as error:
+        print(f"\nUnable to retrieve budget summary: {error}")
 
 
-def delete_transaction_menu():
+def update_budget_menu():
+    """Update the amount of an existing budget."""
 
-    print("\n--- DELETE TRANSACTION ---")
-
-    transaction_id = get_integer_input(
-        "Enter transaction ID: ",
-        minimum=1
-    )
+    print("\n========== UPDATE BUDGET ==========")
 
     try:
-        transaction = get_transaction_by_id(transaction_id)
+        budget_id = get_integer_input(
+            "Enter budget ID: ",
+            minimum=1,
+        )
 
-        if transaction is None:
-            print("\nTransaction not found.")
+        budget = get_budget_by_id(budget_id)
+
+        if budget is None:
+            print("\nBudget not found.")
             return
 
-        print("\nTransaction selected for deletion:")
-        display_transaction(transaction)
+        print("\nCurrent budget:")
+        display_budget(budget)
+
+        new_amount = get_amount_input(
+            "Enter new budget amount (PKR): "
+        )
+
+        updated_budget = update_budget(
+            budget_id=budget_id,
+            amount=new_amount,
+        )
+
+        if updated_budget is None:
+            print("\nBudget could not be updated.")
+        else:
+            print("\nBudget updated successfully!")
+            display_budget(updated_budget)
+
+    except (ValueError, TypeError, OSError) as error:
+        print(f"\nUnable to update budget: {error}")
+
+
+def delete_budget_menu():
+    """Delete an existing budget after confirmation."""
+
+    print("\n========== DELETE BUDGET ==========")
+
+    try:
+        budget_id = get_integer_input(
+            "Enter budget ID: ",
+            minimum=1,
+        )
+
+        budget = get_budget_by_id(budget_id)
+
+        if budget is None:
+            print("\nBudget not found.")
+            return
+
+        print("\nBudget selected for deletion:")
+        display_budget(budget)
 
         confirmation = get_yes_no_input(
-            "Are you sure you want to delete this transaction? (yes/no): "
+            "Are you sure you want to delete this budget? (yes/no): "
         )
 
         if not confirmation:
-            print("\nTransaction deletion cancelled.")
+            print("\nBudget deletion cancelled.")
             return
 
-        deleted = delete_transaction(transaction_id)
+        deleted = delete_budget(budget_id)
 
         if deleted:
-            print("\nTransaction deleted successfully!")
+            print("\nBudget deleted successfully!")
         else:
-            print("\nTransaction could not be deleted.")
+            print("\nBudget could not be deleted.")
 
-    except (ValueError, TypeError, OSError) as exc:
-        print(f"\nUnable to delete transaction: {exc}")
+    except (ValueError, TypeError, OSError) as error:
+        print(f"\nUnable to delete budget: {error}")
 
 
-def transaction_menu():
+def budget_menu():
+    """Display budget operations until returning to the main menu."""
 
     while True:
-
-        print("\n" + "=" * 45)
-        print("          TRANSACTION MANAGEMENT")
-        print("=" * 45)
-
-        choices = (
-            "Add income",
-            "Add expense",
-            "View all transactions",
-            "Search transactions",
-            "Update transaction",
-            "Delete transaction",
-            "Return to main menu"
-        )
+        print("\n========== BUDGET MANAGEMENT ==========")
 
         choice = get_choice_input(
             "Select an option: ",
-            choices
+            (
+                "Add budget",
+                "View budgets",
+                "View budget summary",
+                "Update budget",
+                "Delete budget",
+                "Return to main menu",
+            ),
         )
 
-        if choice == "Add income":
-            add_transaction_menu("income")
+        if choice == "Add budget":
+            add_budget_menu()
 
-        elif choice == "Add expense":
-            add_transaction_menu("expense")
+        elif choice == "View budgets":
+            view_budgets_menu()
 
-        elif choice == "View all transactions":
-            view_transactions_menu()
+        elif choice == "View budget summary":
+            view_budget_summary_menu()
 
-        elif choice == "Search transactions":
-            search_transactions_menu()
+        elif choice == "Update budget":
+            update_budget_menu()
 
-        elif choice == "Update transaction":
-            update_transaction_menu()
-
-        elif choice == "Delete transaction":
-            delete_transaction_menu()
+        elif choice == "Delete budget":
+            delete_budget_menu()
 
         elif choice == "Return to main menu":
             print("\nReturning to main menu...")
-            return
+            break
